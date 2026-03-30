@@ -1,0 +1,51 @@
+version: '3.9'
+
+services:
+
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: webhook_pipeline
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "5432:5432"
+
+  api:
+    build: .
+    command: node dist/api/server.js
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/webhook_pipeline
+      PORT: 3000
+      MAX_DELIVERY_ATTEMPTS: 3
+      DELIVERY_TIMEOUT_MS: 5000
+    ports:
+      - "3000:3000"
+
+  worker:
+    build: .
+    command: node dist/worker/index.js
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/webhook_pipeline
+      WORKER_POLL_INTERVAL_MS: 2000
+      MAX_DELIVERY_ATTEMPTS: 3
+      DELIVERY_TIMEOUT_MS: 5000
+
+volumes:
+  postgres_data:
